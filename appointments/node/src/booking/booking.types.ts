@@ -2,7 +2,16 @@ import { Prisma } from '../generated/prisma/client';
 import { LocalDate } from '../common/time';
 import { AppointmentResponse } from './dto/appointment.response';
 
-export type AppointmentWithService = Prisma.AppointmentGetPayload<{ include: { service: { select: { name: true } } } }>;
+export const SEGMENTS_IN_ORDER = {
+  select: { kind: true, startAt: true, endAt: true },
+  orderBy: { startAt: 'asc' },
+} as const satisfies Prisma.Appointment$segmentsArgs;
+
+export type AppointmentWithSegments = Prisma.AppointmentGetPayload<{ include: { segments: typeof SEGMENTS_IN_ORDER } }>;
+
+export type AppointmentWithService = Prisma.AppointmentGetPayload<{
+  include: { service: { select: { name: true } }; segments: typeof SEGMENTS_IN_ORDER };
+}>;
 
 export interface Slot {
   start: string;

@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Service, Shop, TimeOff } from '../generated/prisma/client';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Shop, TimeOff } from '../generated/prisma/client';
+import { Step, stepsProblem } from '../common/steps';
 import { ShopRepository } from './repositories/shop.repository';
-import { ShopWithCatalog, StaffWithHours } from './shops.types';
+import { ServiceWithSteps, ShopWithCatalog, StaffWithHours } from './shops.types';
 
 @Injectable()
 export class ShopsService {
@@ -19,12 +20,22 @@ export class ShopsService {
     return shop;
   }
 
-  async getService(shopId: string, serviceId: string): Promise<Service> {
+  async getService(shopId: string, serviceId: string): Promise<ServiceWithSteps> {
     const service = await this.shops.findService(shopId, serviceId);
     if (!service) {
       throw new NotFoundException('Service not found in this shop');
     }
     return service;
+  }
+
+  /** Replaces the steps of a service. Appointments that are already booked keep their own copy of the steps. */
+  async replaceSteps(shopId: string, serviceId: string, steps: Step[]): Promise<ServiceWithSteps> {
+    const problem = stepsProblem(steps);
+    if (problem) {
+      throw new BadRequestException(problem);
+    }
+    await this.getService(shopId, serviceId);
+    return this.shops.replaceSteps(serviceId, steps);
   }
 
   /** All staff of the shop, or only `staffId` when it is given. */

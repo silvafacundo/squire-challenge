@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { Service, Shop } from '../generated/prisma/client';
-import { addDays, addMinutes, LocalDate, overlaps } from '../common/time';
+import { Shop } from '../generated/prisma/client';
+import { addDays, addMinutes, LocalDate } from '../common/time';
+import { expandSteps, fits } from '../common/steps';
 import { ShopsService } from '../shops/shops.service';
-import { StaffWithHours } from '../shops/shops.types';
+import { ServiceWithSteps, StaffWithHours } from '../shops/shops.types';
 import { workingInterval } from '../shops/working-hours';
 import { AppointmentRepository } from './repositories/appointment.repository';
 import { AvailabilityQueryDto } from './dto/availability-query.dto';
@@ -39,22 +40,25 @@ export class AvailabilityService {
     return days;
   }
 
-  /** Start times on `date` where `staff` can take `service`, stepping by the shop's slot interval. */
-  async freeStarts(shop: Shop, staff: StaffWithHours, service: Service, date: LocalDate, now: Date): Promise<Date[]> {
+  /**
+   * Start times on `date` where `staff` can take `service`, stepping by the shop's slot interval.
+   * Busy steps of the service must not overlap busy steps of booked appointments.
+   * Free steps can overlap them. The full span must not overlap time off.
+   */
+  async freeStarts(shop: Shop, staff: StaffWithHours, service: ServiceWithSteps, date: LocalDate, now: Date): Promise<Date[]> {
     const working = workingInterval(staff, date, shop.timezone);
     if (!working) {
       return [];
     }
-    const [appointments, timeOff] = await Promise.all([
-      this.appointments.findBookedOverlapping([staff.id], working.start, working.end),
+    const [bookedBusy, timeOffRows] = await Promise.all([
+      this.appointments.findBusyOverlapping([staff.id], working.start, working.end),
       this.shops.findTimeOff([staff.id], working.start, working.end),
     ]);
-    const busy = [...appointments, ...timeOff].map((row) => ({ start: row.startAt, end: row.endAt }));
+    const timeOff = timeOffRows.map((row) => ({ start: row.startAt, end: row.endAt }));
 
     const starts: Date[] = [];
-    for (let start = working.start; addMinutes(start, service.durationMin) <= working.end; start = addMinutes(start, shop.slotIntervalMin)) {
-      const candidate = { start, end: addMinutes(start, service.durationMin) };
-      if (start >= now && !busy.some((interval) => overlaps(candidate, interval))) {
+    for (let start = working.start; start < working.end; start = addMinutes(start, shop.slotIntervalMin)) {
+      if (start >= now && fits({ segments: expandSteps(start, service.steps), working, bookedBusy, timeOff })) {
         starts.push(start);
       }
     }
