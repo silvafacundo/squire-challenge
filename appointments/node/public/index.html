@@ -38,7 +38,8 @@
   .hour-label { position: absolute; right: 6px; font-size: 11px; color: var(--muted); transform: translateY(-50%); }
   .closed { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, #efe9df, #efe9df 4px, #f6f1ea 4px, #f6f1ea 8px); }
   .block { position: absolute; left: 4px; right: 4px; border-radius: 5px; padding: 3px 5px; font-size: 11px; overflow: hidden; cursor: pointer; }
-  .block.booked { background: var(--busy); color: #fff; }
+  .block.booked { background: var(--busy); color: #fff; z-index: 2; }
+  .block.free { background: #f3e1d8; border: 1px dashed var(--busy); color: var(--busy); z-index: 1; }
   .block.cancelled { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
   .block.other { background: #8a7d6d; color: #fff; }
   .block.timeoff { background: var(--off); color: var(--muted); cursor: default; }
@@ -122,9 +123,15 @@ function fillSelect(select, items, label, extra) {
     items.map((item) => `<option value="${item.id}">${label(item)}</option>`).join('');
 }
 
+/** "30 min", or "30 busy + 45 free + 15 busy" when the service has free steps. */
+function describeSteps(service) {
+  if (service.steps.every((step) => step.kind === 'busy')) return `${service.durationMin} min`;
+  return service.steps.map((step) => `${step.durationMin} ${step.kind}`).join(' + ');
+}
+
 function onShopChange() {
   const shop = shopById($('b-shop').value);
-  fillSelect($('b-service'), shop.services, (s) => `${s.name} (${s.durationMin} min)`);
+  fillSelect($('b-service'), shop.services, (s) => `${s.name} (${describeSteps(s)})`);
   fillSelect($('b-staff'), shop.staff, (s) => s.name, 'Any staff');
   $('b-date').value = todayIn(shop.timezone);
   $('b-days').innerHTML = '';
@@ -216,8 +223,16 @@ function renderDay(schedule) {
     const timeOff = staff.timeOff.map((t) => `<div class="block timeoff" style="${place(t.start, t.end, tz)}">${t.reason ?? 'Time off'}</div>`).join('');
     const appointments = staff.appointments.map((a) => {
       const kind = ['booked', 'cancelled'].includes(a.status) ? a.status : 'other';
-      return `<div class="block ${kind}" style="${place(a.start, a.end, tz)}" data-id="${a.id}" data-status="${a.status}"
-        title="${a.customerName}, ${a.serviceName}, ${a.status}">${formatTime(a.start, tz)} ${a.serviceName}<br>${a.customerName}</div>`;
+      const title = `${a.customerName}, ${a.serviceName}, ${a.status}`;
+      const label = `${formatTime(a.start, tz)} ${a.serviceName}<br>${a.customerName}`;
+      // A booked appointment shows one block per segment. A free segment is light, so other appointments show on top of it.
+      const parts = a.segments.length ? a.segments : [{ kind, start: a.start, end: a.end }];
+      return parts.map((part, i) => {
+        const cls = part.kind === 'free' ? 'free' : kind;
+        const text = i === 0 ? label : part.kind === 'free' ? 'free' : `${a.serviceName} (cont.)`;
+        return `<div class="block ${cls}" style="${place(part.start, part.end, tz)}" data-id="${a.id}" data-status="${a.status}"
+          title="${title}">${text}</div>`;
+      }).join('');
     }).join('');
     return `<div class="col" style="height:${height}px">${closed}${timeOff}${appointments}</div>`;
   }).join('');

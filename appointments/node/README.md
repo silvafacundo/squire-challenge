@@ -15,6 +15,8 @@ make setup            # installs packages and generates the Prisma client
 make seed             # starts PostgreSQL, applies the migrations, and loads the seed data
 make dev              # starts the API and the UI on http://localhost:3000
 make down             # stops PostgreSQL
+npm test              # runs the unit tests
+npm run test:int      # runs the integration tests against the database in .env
 ```
 
 Open http://localhost:3000 to book an appointment and see it in the day view.
@@ -44,10 +46,22 @@ Only repositories use Prisma. A module reads another module's data only through 
 
 | Method and path | Purpose |
 |---|---|
-| `GET /shops` | All shops, with their staff and services. |
+| `GET /shops` | All shops, with their staff and services. Each service has its steps. |
+| `PUT /shops/:shopId/services/:serviceId/steps` | Replaces the steps of a service. Body: `steps`, a list of `{ kind: "busy" \| "free", durationMin }`. The first and the last step must be busy. |
 | `GET /shops/:shopId/availability?serviceId=&date=&days=&staffId=` | Free start times for `days` days from `date` (`YYYY-MM-DD`, shop time). Leave out `staffId` to include all staff. |
 | `POST /appointments` | Books an appointment. Body: `shopId`, `serviceId`, `staffId` (optional), `start` (ISO 8601), `customerName`, `customerPhone`. Returns `201`, or `409` when the time is not available. |
-| `POST /appointments/:id/cancel` | Cancels an appointment. |
+| `POST /appointments/:id/cancel` | Cancels an appointment and frees its time. |
 | `GET /shops/:shopId/schedule?date=` | The staff, working hours, time off, and appointments of one day. |
 
 The server log shows the duration of each request.
+
+## Service steps
+
+A service is a list of steps. A `busy` step needs the staff member. A `free` step does not: for example, the customer waits while the color sets.
+The staff member can take another customer during a free step.
+
+- Booking copies the steps of the service to `appointment_segments`, with real times. A later change to the steps does not move booked appointments.
+- Availability checks the busy steps of the new service against the busy segments of booked appointments.
+- The full span of the new service, free steps included, must be in the working hours and must not overlap time off.
+- An exclusion constraint on `appointment_segments` stops two busy segments of one staff member from overlapping. When two requests book the same time at the same moment, one gets `409`.
+- Cancellation deletes the segments of the appointment.

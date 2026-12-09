@@ -5,7 +5,9 @@
   "scripts": {
     "build": "nest build",
     "typecheck": "tsc --noEmit",
-    "dev": "nest start --watch"
+    "dev": "nest start --watch",
+    "test": "node --import tsx --test test/steps.test.ts",
+    "test:int": "node --import tsx --test test/booking.int.test.ts"
   },
   "engines": {
     "node": ">=22.12"
